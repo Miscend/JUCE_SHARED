@@ -49,6 +49,47 @@ function(_juce_configure_juceaide_target target_name build_tools_target)
         MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endfunction()
 
+function(_juce_import_prebuilt_helper_tool imported_target alias_target executable_path)
+    add_executable(${imported_target} IMPORTED GLOBAL)
+    set_target_properties(${imported_target} PROPERTIES IMPORTED_LOCATION "${executable_path}")
+    add_executable(${alias_target} ALIAS ${imported_target})
+endfunction()
+
+function(_juce_activate_prebuilt_helper_tools)
+    if(NOT JUCEAIDE_PATH OR NOT JUCEAIDE_ICONS_PATH)
+        message(FATAL_ERROR
+            "JUCEAIDE_PATH and JUCEAIDE_ICONS_PATH must both be set when reusing prebuilt JUCE helper tools.")
+    endif()
+
+    if(NOT EXISTS "${JUCEAIDE_PATH}")
+        message(FATAL_ERROR "JUCEAIDE_PATH does not exist: ${JUCEAIDE_PATH}")
+    endif()
+
+    if(NOT EXISTS "${JUCEAIDE_ICONS_PATH}")
+        message(FATAL_ERROR "JUCEAIDE_ICONS_PATH does not exist: ${JUCEAIDE_ICONS_PATH}")
+    endif()
+
+    message(STATUS "Using prebuilt juceaide tools")
+
+    _juce_import_prebuilt_helper_tool(juceaide juce::juceaide "${JUCEAIDE_PATH}")
+    _juce_import_prebuilt_helper_tool(juceaide_icons juce::juceaide_icons "${JUCEAIDE_ICONS_PATH}")
+
+    set(JUCE_TOOL_INSTALL_DIR "bin/JUCE-${JUCE_VERSION}" CACHE STRING
+        "The location, relative to the install prefix, where JUCE helper tools will be installed")
+
+    install(PROGRAMS "${JUCEAIDE_PATH}" "${JUCEAIDE_ICONS_PATH}" DESTINATION "${JUCE_TOOL_INSTALL_DIR}")
+
+    get_filename_component(binary_name "${JUCEAIDE_PATH}" NAME)
+    set(JUCE_JUCEAIDE_NAME "${binary_name}" CACHE INTERNAL "The name of the juceaide program")
+    get_filename_component(icons_binary_name "${JUCEAIDE_ICONS_PATH}" NAME)
+    set(JUCE_JUCEAIDE_ICONS_NAME "${icons_binary_name}" CACHE INTERNAL "The name of the juceaide_icons program")
+endfunction()
+
+set(_juce_have_prebuilt_helper_tools FALSE)
+if(DEFINED JUCEAIDE_PATH OR DEFINED JUCEAIDE_ICONS_PATH)
+    set(_juce_have_prebuilt_helper_tools TRUE)
+endif()
+
 if(JUCE_BUILD_HELPER_TOOLS)
     # Build the tools for the current system
     _juce_configure_juceaide_target(juceaide juce::juce_build_tools_core)
@@ -57,6 +98,8 @@ if(JUCE_BUILD_HELPER_TOOLS)
     export(TARGETS juceaide juceaide_icons
            NAMESPACE juce_tools::
            FILE "${JUCE_BINARY_DIR}/JUCEToolsExport.cmake")
+elseif(_juce_have_prebuilt_helper_tools)
+    _juce_activate_prebuilt_helper_tools()
 else()
     message(STATUS "Configuring juceaide")
 

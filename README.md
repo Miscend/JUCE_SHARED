@@ -59,6 +59,7 @@ This shared tree also carries DeclarativeStyle/AVML build-graph support:
 - Apple `.mm` exclusion policy for JUCE bundle sources lives in the shared helper layer.
 - `juce::juceaide` remains the compatibility/default helper tool target.
 - `juce::juceaide_icons` and `JUCEAIDE_ICONS_PATH` are exported for icon-generation workflows that need a dedicated tool surface.
+- Source-mode consumers can set both `JUCEAIDE_PATH` and `JUCEAIDE_ICONS_PATH` before `add_subdirectory(JUCE...)` to reuse prebuilt helper binaries and skip the recursive configure/build bootstrap.
 
 ## Minimum System Requirements
 
