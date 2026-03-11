@@ -70,6 +70,14 @@ Recent fork-only maintenance changes intended to reduce allocator churn and clip
 - `modules/juce_graphics/native/juce_RenderingHelpers.h`: software-renderer transparency layers now skip offscreen buffering for opacity `>= 1.0`, skip allocation for empty clips, and reuse exact-size ARGB layer images from a small per-thread pool.
 - `modules/juce_graphics/native/juce_RenderingHelpers.h`: software-renderer glyph drawing now caches the derived axis-aligned transformed `Font` per saved-state instead of rebuilding it per glyph.
 - `modules/juce_gui_basics/components/juce_Component.cpp`: `StandardCachedComponentImage` now consolidates fragmented cached-valid regions and falls back to a full cache repaint once rectangle fragmentation crosses a threshold.
+- `modules/juce_audio_utils/gui/juce_AudioThumbnail.cpp`: waveform drawing now reuses the cached window's `RectangleList<float>`, and thumbnail block ingestion reuses scratch buffers for both manual `addBlock()` updates and background reader scanning.
+- `modules/juce_audio_basics/sources/juce_ResamplingAudioSource.cpp`: resampling now pre-grows its internal buffer during `prepareToPlay()` and when `setResamplingRatio()` increases demand, reducing reallocations in `getNextAudioBlock()`.
+- `modules/juce_graphics/contexts/juce_GraphicsContext.cpp`: glyph-arrangement caching now uses a per-thread cache and a larger capacity, avoiding the previous global cache lock and reducing layout churn in text-dense views.
+- `modules/juce_graphics/native/juce_CoreGraphicsContext_mac.mm`: tiled CoreGraphics image fills now keep the fast tiled-image path for positive axis-aligned scale transforms by folding scale into the tile rect instead of forcing the manual per-tile draw loop.
+
+#### MIDI Ingestion Guidance
+
+`MidiMessage` still heap-allocates message storage when payloads exceed its inline bytes, so high-frequency long sysex traffic should be handled by preallocating higher-level buffers (`MidiBuffer::ensureSize`, `MidiMessageCollector::ensureStorageAllocated`) or by preferring partial-sysex callback paths where the backend supports them.
 
 When these behaviours change, update both this README section and `AGENTS.md` so fork-specific documentation stays in sync.
 

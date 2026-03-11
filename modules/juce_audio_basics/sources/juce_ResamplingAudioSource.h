@@ -79,6 +79,7 @@ private:
     double ratio = 1.0, lastRatio = 1.0;
     AudioBuffer<float> buffer;
     int bufferPos = 0, sampsInBuffer = 0;
+    int samplesPerBlockExpected = 0;
     double subSampleOffset = 0.0;
     double coefficients[6];
     SpinLock ratioLock;
@@ -99,6 +100,7 @@ private:
     void resetFilters();
 
     void applyFilter (float* samples, int num, FilterState& fs);
+    void ensureBufferSize (int numOutputSamples, double resamplingRatio, bool keepExistingContent);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ResamplingAudioSource)
 };

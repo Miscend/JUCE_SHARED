@@ -28,6 +28,18 @@ Do not rewrite upstream JUCE documentation unless the fork really changes the do
   Software-renderer glyph drawing caches the derived axis-aligned transformed `Font` per saved-state instead of rebuilding it for each glyph.
 - `modules/juce_gui_basics/components/juce_Component.cpp`
   `StandardCachedComponentImage` consolidates fragmented `validArea` regions and falls back to full cache invalidation after a rectangle-count threshold to bound clip setup cost.
+- `modules/juce_audio_utils/gui/juce_AudioThumbnail.cpp`
+  Audio thumbnail waveform drawing reuses the cached window's rectangle list, and thumbnail block ingestion reuses scratch buffers instead of allocating per block during manual updates or background scanning.
+- `modules/juce_audio_basics/sources/juce_ResamplingAudioSource.cpp`
+  Resampling pre-grows its internal ring buffer during `prepareToPlay()` and when `setResamplingRatio()` increases the expected demand, reducing audio-thread reallocations in `getNextAudioBlock()`.
+- `modules/juce_graphics/contexts/juce_GraphicsContext.cpp`
+  Glyph-arrangement caching now uses a per-thread cache with a larger capacity, avoiding the previous global cache lock and reducing cache churn in text-heavy views.
+- `modules/juce_graphics/native/juce_CoreGraphicsContext_mac.mm`
+  macOS tiled image fills keep the fast CoreGraphics tiled-image path for positive axis-aligned scale transforms by folding scale into the tile rect instead of falling back to the manual per-tile draw loop.
+
+### MIDI guidance
+- `modules/juce_audio_basics/midi/juce_MidiMessage.cpp`
+  Large MIDI payloads still allocate owned storage in `MidiMessage`. Prefer mitigating long-sysex churn at higher-level ingestion points by preallocating `MidiBuffer`/`MidiMessageCollector` storage or using partial-sysex callbacks where available, rather than changing `MidiMessage` ownership semantics.
 
 ## Editing Guidance
 

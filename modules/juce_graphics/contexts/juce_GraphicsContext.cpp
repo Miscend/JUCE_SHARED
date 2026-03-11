@@ -60,27 +60,20 @@ namespace
     };
 
     template <typename ArrangementArgs>
-    class GlyphArrangementCache final : public DeletedAtShutdown
+    class GlyphArrangementCache final
     {
     public:
         GlyphArrangementCache() = default;
 
-        ~GlyphArrangementCache() override
+        static GlyphArrangementCache& getInstance()
         {
-            clearSingletonInstance();
+            static thread_local GlyphArrangementCache cache;
+            return cache;
         }
 
         template <typename ConfigureArrangement>
         void draw (const Graphics& g, ArrangementArgs&& args, ConfigureArrangement&& configureArrangement)
         {
-            const ScopedTryLock stl (lock);
-
-            if (! stl.isLocked())
-            {
-                configureArrangement (args).draw (g);
-                return;
-            }
-
             const auto cached = [&]
             {
                 const auto iter = cache.find (args);
@@ -108,8 +101,6 @@ namespace
             }
         }
 
-        JUCE_DECLARE_SINGLETON (GlyphArrangementCache<ArrangementArgs>, false)
-
     private:
         struct CachedGlyphArrangement
         {
@@ -118,14 +109,10 @@ namespace
             typename std::list<CachePtr>::const_iterator cachePosition;
         };
 
-        static constexpr size_t cacheSize = 128;
+        static constexpr size_t cacheSize = 512;
         std::map<ArrangementArgs, CachedGlyphArrangement> cache;
         std::list<typename CachedGlyphArrangement::CachePtr> cacheOrder;
-        CriticalSection lock;
     };
-
-    template <typename ArrangementArgs>
-    juce::SingletonHolder<GlyphArrangementCache<ArrangementArgs>, juce::CriticalSection, false> GlyphArrangementCache<ArrangementArgs>::singletonHolder;
 
     //==============================================================================
     template <typename Type>
@@ -374,9 +361,9 @@ void Graphics::drawSingleLineText (const String& text, const int startX, const i
         return ConfiguredArrangement { std::move (arrangement), std::move (transform) };
     };
 
-    GlyphArrangementCache<ArrangementArgs>::getInstance()->draw (*this,
-                                                                 { context.getFont(), text, startX, baselineY, flags },
-                                                                 std::move (configureArrangement));
+    GlyphArrangementCache<ArrangementArgs>::getInstance().draw (*this,
+                                                                { context.getFont(), text, startX, baselineY, flags },
+                                                                std::move (configureArrangement));
 }
 
 void Graphics::drawMultiLineText (const String& text, const int startX,
@@ -407,9 +394,9 @@ void Graphics::drawMultiLineText (const String& text, const int startX,
         return ConfiguredArrangement { std::move (arrangement), {} };
     };
 
-    GlyphArrangementCache<ArrangementArgs>::getInstance()->draw (*this,
-                                                                 { context.getFont(), text, startX, baselineY, maximumLineWidth, justification, leading },
-                                                                 std::move (configureArrangement));
+    GlyphArrangementCache<ArrangementArgs>::getInstance().draw (*this,
+                                                                { context.getFont(), text, startX, baselineY, maximumLineWidth, justification, leading },
+                                                                std::move (configureArrangement));
 }
 
 void Graphics::drawText (const String& text, Rectangle<float> area,
@@ -442,9 +429,9 @@ void Graphics::drawText (const String& text, Rectangle<float> area,
         return ConfiguredArrangement { std::move (arrangement), {} };
     };
 
-    GlyphArrangementCache<ArrangementArgs>::getInstance()->draw (*this,
-                                                                 { context.getFont(), text, area, justificationType, useEllipsesIfTooBig },
-                                                                 std::move (configureArrangement));
+    GlyphArrangementCache<ArrangementArgs>::getInstance().draw (*this,
+                                                                { context.getFont(), text, area, justificationType, useEllipsesIfTooBig },
+                                                                std::move (configureArrangement));
 }
 
 void Graphics::drawText (const String& text, Rectangle<int> area,
@@ -492,9 +479,9 @@ void Graphics::drawFittedText (const String& text, Rectangle<int> area,
         return ConfiguredArrangement { std::move (arrangement), {} };
     };
 
-    GlyphArrangementCache<ArrangementArgs>::getInstance()->draw (*this,
-                                                                 { context.getFont(), text, area.toFloat(), justification, maximumNumberOfLines, minimumHorizontalScale },
-                                                                 std::move (configureArrangement));
+    GlyphArrangementCache<ArrangementArgs>::getInstance().draw (*this,
+                                                                { context.getFont(), text, area.toFloat(), justification, maximumNumberOfLines, minimumHorizontalScale },
+                                                                std::move (configureArrangement));
 }
 
 void Graphics::drawFittedText (const String& text, int x, int y, int width, int height,

@@ -274,6 +274,19 @@ private:
     std::unique_ptr<AudioFormatReader> reader;
     CriticalSection readerLock;
     std::atomic<uint32> lastReaderUseTime { 0 };
+    HeapBlock<MinMaxValue> levelDataScratch;
+    HeapBlock<MinMaxValue*> levelChannelScratch;
+    HeapBlock<Range<float>> levelsReadScratch;
+
+    void ensureScratchSpace (int numThumbSamps)
+    {
+        levelDataScratch.malloc ((size_t) numThumbSamps * numChannels);
+        levelChannelScratch.malloc (numChannels);
+        levelsReadScratch.malloc (numChannels);
+
+        for (int i = 0; i < (int) numChannels; ++i)
+            levelChannelScratch[i] = levelDataScratch + i * numThumbSamps;
+    }
 
     void createReader()
     {
@@ -298,26 +311,20 @@ private:
                 auto lastThumbIndex  = sampleToThumbSample (startSample + numToDo);
                 auto numThumbSamps = lastThumbIndex - firstThumbIndex;
 
-                HeapBlock<MinMaxValue> levelData ((unsigned int) numThumbSamps * numChannels);
-                HeapBlock<MinMaxValue*> levels (numChannels);
-
-                for (int i = 0; i < (int) numChannels; ++i)
-                    levels[i] = levelData + i * numThumbSamps;
-
-                HeapBlock<Range<float>> levelsRead (numChannels);
+                ensureScratchSpace (numThumbSamps);
 
                 for (int i = 0; i < numThumbSamps; ++i)
                 {
                     reader->readMaxLevels ((firstThumbIndex + i) * owner.samplesPerThumbSample,
-                                           owner.samplesPerThumbSample, levelsRead, (int) numChannels);
+                                           owner.samplesPerThumbSample, levelsReadScratch, (int) numChannels);
 
                     for (int j = 0; j < (int) numChannels; ++j)
-                        levels[j][i].setFloat (levelsRead[j]);
+                        levelChannelScratch[j][i].setFloat (levelsReadScratch[j]);
                 }
 
                 {
                     const ScopedUnlock su (readerLock);
-                    owner.setLevels (levels, firstThumbIndex, (int) numChannels, numThumbSamps);
+                    owner.setLevels (levelChannelScratch, firstThumbIndex, (int) numChannels, numThumbSamps);
                 }
 
                 numSamplesFinished += numToDo;
@@ -456,8 +463,7 @@ public:
                 auto vscale = verticalZoomFactor * (bottomY - topY) / 256.0f;
 
                 auto* cacheData = getData (channelNum, clip.getX() - area.getX());
-
-                RectangleList<float> waveform;
+                waveform.clear();
                 waveform.ensureStorageAllocated (clip.getWidth());
 
                 auto x = (float) clip.getX();
@@ -483,6 +489,7 @@ public:
 
 private:
     Array<MinMaxValue> data;
+    RectangleList<float> waveform;
     double cachedStart = 0, cachedTimePerPixel = 0;
     int numChannelsCached = 0, numSamplesCached = 0;
     bool cacheNeedsRefilling = true;
@@ -597,6 +604,22 @@ private:
     }
 };
 
+class AudioThumbnail::AddBlockScratch
+{
+public:
+    void ensureSize (int numThumbSamples, int numChannels)
+    {
+        thumbData.malloc ((size_t) numThumbSamples * numChannels);
+        thumbChannels.malloc (numChannels);
+
+        for (int chan = 0; chan < numChannels; ++chan)
+            thumbChannels[chan] = thumbData + numThumbSamples * chan;
+    }
+
+    HeapBlock<MinMaxValue> thumbData;
+    HeapBlock<MinMaxValue*> thumbChannels;
+};
+
 //==============================================================================
 AudioThumbnail::AudioThumbnail (const int originalSamplesPerThumbnailSample,
                                 AudioFormatManager& formatManager,
@@ -604,6 +627,7 @@ AudioThumbnail::AudioThumbnail (const int originalSamplesPerThumbnailSample,
     : formatManagerToUse (formatManager),
       cache (cacheToUse),
       window (new CachedWindow()),
+      addBlockScratch (new AddBlockScratch()),
       samplesPerThumbSample (originalSamplesPerThumbnailSample)
 {
 }
@@ -776,15 +800,13 @@ void AudioThumbnail::addBlock (int64 startSample, const AudioBuffer<float>& inco
     if (numToDo > 0)
     {
         auto numChans = jmin (channels.size(), incoming.getNumChannels());
-
-        const HeapBlock<MinMaxValue> thumbData (numToDo * numChans);
-        const HeapBlock<MinMaxValue*> thumbChannels (numChans);
+        const ScopedLock sl (addBlockScratchLock);
+        addBlockScratch->ensureSize (numToDo, numChans);
 
         for (int chan = 0; chan < numChans; ++chan)
         {
             auto* sourceData = incoming.getReadPointer (chan, startOffsetInBuffer);
-            auto* dest = thumbData + numToDo * chan;
-            thumbChannels [chan] = dest;
+            auto* dest = addBlockScratch->thumbChannels[chan];
 
             for (int i = 0; i < numToDo; ++i)
             {
@@ -793,7 +815,7 @@ void AudioThumbnail::addBlock (int64 startSample, const AudioBuffer<float>& inco
             }
         }
 
-        setLevels (thumbChannels, firstThumbIndex, numChans, numToDo);
+        setLevels (addBlockScratch->thumbChannels, firstThumbIndex, numChans, numToDo);
     }
 }
 

@@ -522,6 +522,7 @@ void CoreGraphicsContext::drawImage (const Image& sourceImage, const AffineTrans
 {
     auto iw = sourceImage.getWidth();
     auto ih = sourceImage.getHeight();
+    auto imageRect = CGRectMake (0, 0, iw, ih);
 
     auto colourSpace = sourceImage.getFormat() == Image::PixelFormat::SingleChannel ? greyColourSpace.get()
                                                                                     : rgbColourSpace.get();
@@ -531,8 +532,28 @@ void CoreGraphicsContext::drawImage (const Image& sourceImage, const AffineTrans
     CGContextSetAlpha (context.get(), state->fillType.getOpacity());
 
     flip();
+
+    const auto isPositiveAxisAlignedScale = [&]
+    {
+        return approximatelyEqual (transform.mat01, 0.0f)
+            && approximatelyEqual (transform.mat10, 0.0f)
+            && transform.mat00 > 0.0f
+            && transform.mat11 > 0.0f;
+    };
+
+    if (fillEntireClipAsTiles && ! transform.isOnlyTranslation() && isPositiveAxisAlignedScale())
+    {
+        const auto scaledWidth = (float) iw * transform.mat00;
+        const auto scaledHeight = (float) ih * transform.mat11;
+
+        applyTransform (AffineTransform::verticalFlip (scaledHeight)
+                                          .followedBy (AffineTransform::translation (transform.mat02, transform.mat12)));
+        imageRect = CGRectMake (0, 0, scaledWidth, scaledHeight);
+        CGContextDrawTiledImage (context.get(), imageRect, image.get());
+        return;
+    }
+
     applyTransform (AffineTransform::verticalFlip ((float) ih).followedBy (transform));
-    auto imageRect = CGRectMake (0, 0, iw, ih);
 
     if (fillEntireClipAsTiles)
     {
@@ -554,10 +575,8 @@ void CoreGraphicsContext::drawImage (const Image& sourceImage, const AffineTrans
                 return false;
 
             const auto clip = CGRectIntegral (bound);
-
-            int x = 0, y = 0;
-            while (x > clip.origin.x)   x -= iw;
-            while (y > clip.origin.y)   y -= ih;
+            const auto x = roundToInt ((float) std::floor (clip.origin.x / (double) iw) * (float) iw);
+            auto y = roundToInt ((float) std::floor (clip.origin.y / (double) ih) * (float) ih);
 
             auto right  = (int) (clip.origin.x + clip.size.width);
             auto bottom = (int) (clip.origin.y + clip.size.height);

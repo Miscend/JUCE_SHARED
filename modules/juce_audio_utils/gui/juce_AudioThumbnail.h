@@ -211,9 +211,11 @@ private:
     struct MinMaxValue;
     class ThumbData;
     class CachedWindow;
+    class AddBlockScratch;
 
     std::unique_ptr<LevelDataSource> source;
     std::unique_ptr<CachedWindow> window;
+    std::unique_ptr<AddBlockScratch> addBlockScratch;
     OwnedArray<ThumbData> channels;
 
     int32 samplesPerThumbSample = 0;
@@ -222,6 +224,7 @@ private:
     int32 numChannels = 0;
     double sampleRate = 0;
     CriticalSection lock;
+    CriticalSection addBlockScratchLock;
 
     void clearChannelData();
     bool setDataSource (LevelDataSource* newSource);

@@ -39,25 +39,45 @@ void ResamplingAudioSource::setResamplingRatio (const double samplesInPerOutputS
 {
     jassert (samplesInPerOutputSample > 0);
 
-    const SpinLock::ScopedLockType sl (ratioLock);
-    ratio = jmax (0.0, samplesInPerOutputSample);
+    const ScopedLock sl (callbackLock);
+    const auto newRatio = jmax (0.0, samplesInPerOutputSample);
+
+    {
+        const SpinLock::ScopedLockType ratioSl (ratioLock);
+        ratio = newRatio;
+    }
+
+    if (samplesPerBlockExpected > 0)
+        ensureBufferSize (samplesPerBlockExpected, newRatio, true);
 }
 
 void ResamplingAudioSource::prepareToPlay (int samplesPerBlockExpected, double sampleRate)
 {
-    const SpinLock::ScopedLockType sl (ratioLock);
+    const ScopedLock sl (callbackLock);
+    double localRatio;
 
-    auto scaledBlockSize = roundToInt (samplesPerBlockExpected * ratio);
-    input->prepareToPlay (scaledBlockSize, sampleRate * ratio);
+    {
+        const SpinLock::ScopedLockType ratioSl (ratioLock);
+        localRatio = ratio;
+    }
 
-    buffer.setSize (numChannels, scaledBlockSize + 32);
+    this->samplesPerBlockExpected = samplesPerBlockExpected;
+
+    auto scaledBlockSize = roundToInt (samplesPerBlockExpected * localRatio);
+    input->prepareToPlay (scaledBlockSize, sampleRate * localRatio);
+
+    ensureBufferSize (samplesPerBlockExpected, localRatio, false);
 
     filterStates.calloc (numChannels);
     srcBuffers.calloc (numChannels);
     destBuffers.calloc (numChannels);
-    createLowPass (ratio);
+    createLowPass (localRatio);
 
-    flushBuffers();
+    buffer.clear();
+    bufferPos = 0;
+    sampsInBuffer = 0;
+    subSampleOffset = 0.0;
+    resetFilters();
 }
 
 void ResamplingAudioSource::flushBuffers()
@@ -74,6 +94,7 @@ void ResamplingAudioSource::flushBuffers()
 void ResamplingAudioSource::releaseResources()
 {
     input->releaseResources();
+    samplesPerBlockExpected = 0;
     buffer.setSize (numChannels, 0);
 }
 
@@ -100,9 +121,11 @@ void ResamplingAudioSource::getNextAudioBlock (const AudioSourceChannelInfo& inf
 
     if (bufferSize < sampsNeeded + 8)
     {
-        bufferPos %= bufferSize;
-        bufferSize = sampsNeeded + 32;
-        buffer.setSize (buffer.getNumChannels(), bufferSize, true, true);
+        if (bufferSize > 0)
+            bufferPos %= bufferSize;
+
+        ensureBufferSize (info.numSamples, localRatio, true);
+        bufferSize = buffer.getNumSamples();
     }
 
     bufferPos %= bufferSize;
@@ -193,6 +216,18 @@ void ResamplingAudioSource::getNextAudioBlock (const AudioSourceChannelInfo& inf
     }
 
     jassert (sampsInBuffer >= 0);
+}
+
+void ResamplingAudioSource::ensureBufferSize (int numOutputSamples, double resamplingRatio, bool keepExistingContent)
+{
+    const auto minimumSize = roundToInt (numOutputSamples * resamplingRatio) + 32;
+    auto bufferSize = buffer.getNumSamples();
+
+    if (bufferSize >= minimumSize)
+        return;
+
+    auto newSize = jmax (minimumSize, jmax (32, bufferSize * 2));
+    buffer.setSize (numChannels, newSize, keepExistingContent, true);
 }
 
 void ResamplingAudioSource::createLowPass (const double frequencyRatio)
