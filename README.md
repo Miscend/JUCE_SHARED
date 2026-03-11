@@ -67,14 +67,25 @@ This shared tree also carries DeclarativeStyle/AVML build-graph support:
 
 Recent fork-only maintenance changes intended to reduce allocator churn and clip-management overhead in common DSTYLE/UI paths:
 - `modules/juce_dsp/frequency/juce_FFT.cpp`: fallback real-only FFT now reuses per-thread heap scratch for large FFT sizes instead of allocating a fresh `HeapBlock` on each call.
-- `modules/juce_graphics/native/juce_RenderingHelpers.h`: software-renderer transparency layers now skip offscreen buffering for opacity `>= 1.0`, skip allocation for empty clips, and reuse exact-size ARGB layer images from a small per-thread pool.
+- `modules/juce_graphics/native/juce_RenderingHelpers.h`: software-renderer transparency layers now skip offscreen buffering for opacity `>= 1.0`, skip allocation for empty clips, and route exact-size ARGB layer reuse through a small per-thread pool.
 - `modules/juce_graphics/native/juce_RenderingHelpers.h`: software-renderer glyph drawing now caches the derived axis-aligned transformed `Font` per saved-state instead of rebuilding it per glyph.
 - `modules/juce_gui_basics/components/juce_Component.cpp`: `StandardCachedComponentImage` now consolidates fragmented cached-valid regions and falls back to a full cache repaint once rectangle fragmentation crosses a threshold.
-- `modules/juce_audio_utils/gui/juce_AudioThumbnail.cpp`: waveform drawing now reuses the cached window's `RectangleList<float>`, and thumbnail block ingestion reuses scratch buffers for both manual `addBlock()` updates and background reader scanning.
+- `modules/juce_audio_utils/gui/juce_AudioThumbnail.cpp`: waveform drawing now reuses the cached window's `RectangleList<float>`, and thumbnail block ingestion/background scanning route temporary storage through dedicated scratch buffers.
 - `modules/juce_audio_basics/sources/juce_ResamplingAudioSource.cpp`: resampling now pre-grows its internal buffer during `prepareToPlay()` and when `setResamplingRatio()` increases demand, reducing reallocations in `getNextAudioBlock()`.
 - `modules/juce_dsp/frequency/juce_Convolution.cpp`: the convolution background loader now uses thread wait/notify instead of 10 ms polling, and IR resampling avoids cloning the entire impulse buffer before streaming it through `MemoryAudioSource`.
 - `modules/juce_graphics/contexts/juce_GraphicsContext.cpp`: glyph-arrangement caching now uses a per-thread cache and a larger capacity, avoiding the previous global cache lock and reducing layout churn in text-dense views.
 - `modules/juce_graphics/native/juce_CoreGraphicsContext_mac.mm`: tiled CoreGraphics image fills now keep the fast tiled-image path for positive axis-aligned scale transforms by folding scale into the tile rect instead of forcing the manual per-tile draw loop.
+
+#### Fork Troubleshooting
+
+If one of the fork-only hot-path changes regresses, check the narrow fork delta first before widening the search:
+- `modules/juce_dsp/frequency/juce_Convolution.cpp`: if background IR loads stall or shutdown hangs, inspect `BackgroundMessageQueue::push()` / `run()` wakeups and confirm `Thread::notify()` still reaches the waiting thread. If resampled IR data looks wrong, temporarily restore the defensive `AudioBuffer<float>` copy before constructing `MemoryAudioSource` to rule out buffer-lifetime assumptions.
+- `modules/juce_dsp/frequency/juce_FFT.cpp`: if large-window FFT workloads start allocating again, inspect the thread-local fallback scratch path rather than the small-FFT `alloca` path.
+- `modules/juce_gui_basics/components/juce_Component.cpp`: if cached components suddenly repaint too much, inspect the `validArea` fragmentation threshold and whether the fallback full invalidation is firing more often than expected.
+- `modules/juce_graphics/contexts/juce_GraphicsContext.cpp` and `modules/juce_graphics/native/juce_RenderingHelpers.h`: if text rendering changes or software-renderer output diverges, compare against a build that disables the per-thread glyph caches. If transparency-layer allocations do not drop, inspect the layer-bounds match used by the software-renderer image pool.
+- `modules/juce_graphics/native/juce_CoreGraphicsContext_mac.mm`: if tiled image fills regress only on macOS under positive scale transforms, bypass the scale-folding fast path and confirm the manual tiling fallback still behaves correctly for that asset/transform pair.
+- `modules/juce_audio_basics/sources/juce_ResamplingAudioSource.cpp`: if audio-thread reallocations return, log host block sizes and ratio changes to confirm `prepareToPlay()` and `setResamplingRatio()` still pre-grow the ring buffer before `getNextAudioBlock()`.
+- `modules/juce_audio_utils/gui/juce_AudioThumbnail.cpp`: if thumbnail scans still show allocator churn, inspect `ensureScratchSpace()` and `AddBlockScratch::ensureSize()` first; the current `HeapBlock::malloc()` calls still free and reallocate storage on each resize request.
 
 #### MIDI Ingestion Guidance
 
