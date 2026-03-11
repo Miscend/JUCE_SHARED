@@ -54,12 +54,24 @@ of the target you wish to build.
 
 #### Local Integration Notes
 
+This repository is a JUCE fork used primarily by DeclarativeStyle/DSTYLE, with particular focus on WASM builds and shared build infrastructure consumed by sibling repos.
+
 This shared tree also carries DeclarativeStyle/AVML build-graph support:
 - `juce_add_module_bundle(...)` materializes concrete JUCE bundle targets so module sources compile once per real build context.
 - Apple `.mm` exclusion policy for JUCE bundle sources lives in the shared helper layer.
 - `juce::juceaide` remains the compatibility/default helper tool target.
 - `juce::juceaide_icons` and `JUCEAIDE_ICONS_PATH` are exported for icon-generation workflows that need a dedicated tool surface.
 - Source-mode consumers can set both `JUCEAIDE_PATH` and `JUCEAIDE_ICONS_PATH` before `add_subdirectory(JUCE...)` to reuse prebuilt helper binaries and skip the recursive configure/build bootstrap.
+
+#### Fork-Specific Runtime Notes
+
+Recent fork-only maintenance changes intended to reduce allocator churn and clip-management overhead in common DSTYLE/UI paths:
+- `modules/juce_dsp/frequency/juce_FFT.cpp`: fallback real-only FFT now reuses per-thread heap scratch for large FFT sizes instead of allocating a fresh `HeapBlock` on each call.
+- `modules/juce_graphics/native/juce_RenderingHelpers.h`: software-renderer transparency layers now skip offscreen buffering for opacity `>= 1.0`, skip allocation for empty clips, and reuse exact-size ARGB layer images from a small per-thread pool.
+- `modules/juce_graphics/native/juce_RenderingHelpers.h`: software-renderer glyph drawing now caches the derived axis-aligned transformed `Font` per saved-state instead of rebuilding it per glyph.
+- `modules/juce_gui_basics/components/juce_Component.cpp`: `StandardCachedComponentImage` now consolidates fragmented cached-valid regions and falls back to a full cache repaint once rectangle fragmentation crosses a threshold.
+
+When these behaviours change, update both this README section and `AGENTS.md` so fork-specific documentation stays in sync.
 
 ## Minimum System Requirements
 

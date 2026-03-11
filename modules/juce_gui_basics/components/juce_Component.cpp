@@ -545,10 +545,26 @@ struct StandardCachedComponentImage final : public CachedComponentImage
     }
 
     bool invalidateAll() override                            { validArea.clear(); return true; }
-    bool invalidate (const Rectangle<int>& area) override    { validArea.subtract (area); return true; }
+    bool invalidate (const Rectangle<int>& area) override
+    {
+        validArea.subtract (area);
+
+        if (validArea.getNumRectangles() > maxValidAreaRectangles)
+        {
+            validArea.consolidate();
+
+            if (validArea.getNumRectangles() > maxValidAreaRectangles)
+                validArea.clear();
+        }
+
+        return true;
+    }
+
     void releaseResources() override                         { image = Image(); }
 
 private:
+    static constexpr int maxValidAreaRectangles = 24;
+
     Image image;
     RectangleList<int> validArea;
     Component& owner;

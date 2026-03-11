@@ -124,6 +124,18 @@ struct FFTFallback final : public FFT::Instance
 
     const size_t maxFFTScratchSpaceToAlloca = 256 * 1024;
 
+    static Complex<float>* getReusableHeapScratchSpace (size_t scratchSize) noexcept
+    {
+        // Large fallback FFTs can hit this path on every audio block, so keep one
+        // heap allocation per thread instead of reallocating for each transform.
+        static thread_local std::vector<char> scratchSpace;
+
+        if (scratchSpace.size() < scratchSize)
+            scratchSpace.resize (scratchSize);
+
+        return unalignedPointerCast<Complex<float>*> (scratchSpace.data());
+    }
+
     void performRealOnlyForwardTransform (float* d, bool) const noexcept override
     {
         if (size == 1)
@@ -139,8 +151,7 @@ struct FFTFallback final : public FFT::Instance
         }
         else
         {
-            HeapBlock<char> heapSpace (scratchSize);
-            performRealOnlyForwardTransform (unalignedPointerCast<Complex<float>*> (heapSpace.getData()), d);
+            performRealOnlyForwardTransform (getReusableHeapScratchSpace (scratchSize), d);
         }
     }
 
@@ -159,8 +170,7 @@ struct FFTFallback final : public FFT::Instance
         }
         else
         {
-            HeapBlock<char> heapSpace (scratchSize);
-            performRealOnlyInverseTransform (unalignedPointerCast<Complex<float>*> (heapSpace.getData()), d);
+            performRealOnlyInverseTransform (getReusableHeapScratchSpace (scratchSize), d);
         }
     }
 

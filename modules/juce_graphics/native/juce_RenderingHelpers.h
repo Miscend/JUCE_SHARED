@@ -2501,8 +2501,19 @@ public:
         {
             auto layerBounds = clip->getClipBounds();
 
-            s->image = Image (Image::ARGB, layerBounds.getWidth(), layerBounds.getHeight(), true);
+            if (opacity >= 1.0f)
+                return s;
+
+            if (layerBounds.isEmpty())
+            {
+                s->clip = nullptr;
+                return s;
+            }
+
+            s->image = getReusableTransparencyLayerImage (layerBounds);
+            s->hasSeparateTransparencyLayerImage = true;
             s->transparencyLayerAlpha = opacity;
+            s->transparencyLayerBounds = layerBounds;
             s->transform.moveOriginInDeviceSpace (-layerBounds.getPosition());
             s->cloneClipIfMultiplyReferenced();
             s->clip->translate (-layerBounds.getPosition());
@@ -2513,13 +2524,14 @@ public:
 
     void endTransparencyLayer (SoftwareRendererSavedState& finishedLayerState)
     {
-        if (clip != nullptr)
+        if (clip != nullptr && finishedLayerState.hasSeparateTransparencyLayerImage)
         {
-            auto layerBounds = clip->getClipBounds();
-
             auto g = image.createLowLevelContext();
             g->setOpacity (finishedLayerState.transparencyLayerAlpha);
-            g->drawImage (finishedLayerState.image, AffineTransform::translation (layerBounds.getPosition()));
+            g->drawImage (finishedLayerState.image,
+                          AffineTransform::translation (finishedLayerState.transparencyLayerBounds.getPosition()));
+
+            releaseReusableTransparencyLayerImage (finishedLayerState.image);
         }
     }
 
@@ -2547,16 +2559,7 @@ public:
                 else
                 {
                     pos = transform.transformed (pos);
-
-                    Font f (font);
-                    f.setHeight (font.getHeight() * transform.complexTransform.mat11);
-
-                    auto xScale = transform.complexTransform.mat00 / transform.complexTransform.mat11;
-
-                    if (std::abs (xScale - 1.0f) > 0.01f)
-                        f.setHorizontalScale (xScale);
-
-                    cache.drawGlyph (*this, f, glyphNumber, pos);
+                    cache.drawGlyph (*this, getTransformedFont(), glyphNumber, pos);
                 }
             }
             else
@@ -2628,10 +2631,79 @@ public:
     }
 
     //==============================================================================
+    static Image getReusableTransparencyLayerImage (Rectangle<int> layerBounds)
+    {
+        auto& pool = getTransparencyLayerImagePool();
+
+        for (int i = pool.size(); --i >= 0;)
+        {
+            if (pool.getReference (i).getBounds() == layerBounds)
+            {
+                auto image = pool.removeAndReturn (i);
+                image.clear (image.getBounds());
+                return image;
+            }
+        }
+
+        return Image (Image::ARGB, layerBounds.getWidth(), layerBounds.getHeight(), true);
+    }
+
+    static void releaseReusableTransparencyLayerImage (const Image& layerImage)
+    {
+        if (layerImage.isNull()
+            || layerImage.getFormat() != Image::ARGB
+            || layerImage.getReferenceCount() != 1)
+            return;
+
+        auto& pool = getTransparencyLayerImagePool();
+
+        if (pool.size() < maxCachedTransparencyLayerImages)
+            pool.add (layerImage);
+    }
+
+    static Array<Image>& getTransparencyLayerImagePool()
+    {
+        static thread_local Array<Image> pool;
+        return pool;
+    }
+
+    const Font& getTransformedFont()
+    {
+        const auto scaledHeight = font.getHeight() * transform.complexTransform.mat11;
+        const auto xScale = transform.complexTransform.mat00 / transform.complexTransform.mat11;
+
+        if (! hasCachedTransformedFont
+            || transformedFontBase != font
+            || ! approximatelyEqual (cachedTransformedFontHeight, scaledHeight)
+            || ! approximatelyEqual (cachedTransformedFontScale, xScale))
+        {
+            transformedFontBase = font;
+            transformedFont = font;
+            transformedFont.setHeight (scaledHeight);
+
+            if (std::abs (xScale - 1.0f) > 0.01f)
+                transformedFont.setHorizontalScale (xScale);
+
+            cachedTransformedFontHeight = scaledHeight;
+            cachedTransformedFontScale = xScale;
+            hasCachedTransformedFont = true;
+        }
+
+        return transformedFont;
+    }
+
     Image image;
     Font font;
 
 private:
+    static constexpr int maxCachedTransparencyLayerImages = 8;
+
+    Rectangle<int> transparencyLayerBounds;
+    bool hasSeparateTransparencyLayerImage = false;
+    Font transformedFontBase, transformedFont;
+    float cachedTransformedFontHeight = 0.0f, cachedTransformedFontScale = 1.0f;
+    bool hasCachedTransformedFont = false;
+
     SoftwareRendererSavedState& operator= (const SoftwareRendererSavedState&) = delete;
 };
 
