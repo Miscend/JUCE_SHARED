@@ -32,6 +32,8 @@ Do not rewrite upstream JUCE documentation unless the fork really changes the do
   Audio thumbnail waveform drawing reuses the cached window's rectangle list, and thumbnail block ingestion reuses scratch buffers instead of allocating per block during manual updates or background scanning.
 - `modules/juce_audio_basics/sources/juce_ResamplingAudioSource.cpp`
   Resampling pre-grows its internal ring buffer during `prepareToPlay()` and when `setResamplingRatio()` increases the expected demand, reducing audio-thread reallocations in `getNextAudioBlock()`.
+- `modules/juce_dsp/frequency/juce_Convolution.cpp`
+  The convolution background loader now uses thread wait/notify instead of 10 ms polling, and IR resampling avoids cloning the full impulse buffer before handing it to `MemoryAudioSource`.
 - `modules/juce_graphics/contexts/juce_GraphicsContext.cpp`
   Glyph-arrangement caching now uses a per-thread cache with a larger capacity, avoiding the previous global cache lock and reducing cache churn in text-heavy views.
 - `modules/juce_graphics/native/juce_CoreGraphicsContext_mac.mm`

@@ -82,7 +82,14 @@ public:
     // Push functions here, and they'll be called later on a background thread.
     // This function is wait-free.
     // This function is only safe to call from a single thread at a time.
-    bool push (IncomingCommand& command) { return queue.push (command); }
+    bool push (IncomingCommand& command)
+    {
+        if (! queue.push (command))
+            return false;
+
+        notify();
+        return true;
+    }
 
     void popAll()
     {
@@ -94,24 +101,22 @@ public:
     using Thread::stopThread;
 
 private:
+    bool tryPopAll()
+    {
+        const ScopedLock lock (popMutex);
+
+        if (! queue.hasPendingMessages())
+            return false;
+
+        queue.popAll ([] (IncomingCommand& command) { command(); command = nullptr; });
+        return true;
+    }
+
     void run() override
     {
         while (! threadShouldExit())
-        {
-            const auto tryPop = [&]
-            {
-                const ScopedLock lock (popMutex);
-
-                if (! queue.hasPendingMessages())
-                    return false;
-
-                queue.pop ([] (IncomingCommand& command) { command(); command = nullptr;});
-                return true;
-            };
-
-            if (! tryPop())
-                sleep (10);
-        }
+            if (! tryPopAll())
+                wait (-1.0);
     }
 
     CriticalSection popMutex;
@@ -650,8 +655,9 @@ static AudioBuffer<float> resampleImpulseResponse (const AudioBuffer<float>& buf
 
     const auto factorReading = srcSampleRate / destSampleRate;
 
-    AudioBuffer<float> original = buf;
-    MemoryAudioSource memorySource (original, false);
+    // MemoryAudioSource only needs a mutable buffer reference in order to build a non-owning view.
+    // The resampling path reads synchronously from `buf`, so we can avoid cloning the full IR first.
+    MemoryAudioSource memorySource (const_cast<AudioBuffer<float>&> (buf), false);
     ResamplingAudioSource resamplingSource (&memorySource, false, buf.getNumChannels());
 
     const auto finalSize = roundToInt (jmax (1.0, buf.getNumSamples() / factorReading));

@@ -72,6 +72,7 @@ Recent fork-only maintenance changes intended to reduce allocator churn and clip
 - `modules/juce_gui_basics/components/juce_Component.cpp`: `StandardCachedComponentImage` now consolidates fragmented cached-valid regions and falls back to a full cache repaint once rectangle fragmentation crosses a threshold.
 - `modules/juce_audio_utils/gui/juce_AudioThumbnail.cpp`: waveform drawing now reuses the cached window's `RectangleList<float>`, and thumbnail block ingestion reuses scratch buffers for both manual `addBlock()` updates and background reader scanning.
 - `modules/juce_audio_basics/sources/juce_ResamplingAudioSource.cpp`: resampling now pre-grows its internal buffer during `prepareToPlay()` and when `setResamplingRatio()` increases demand, reducing reallocations in `getNextAudioBlock()`.
+- `modules/juce_dsp/frequency/juce_Convolution.cpp`: the convolution background loader now uses thread wait/notify instead of 10 ms polling, and IR resampling avoids cloning the entire impulse buffer before streaming it through `MemoryAudioSource`.
 - `modules/juce_graphics/contexts/juce_GraphicsContext.cpp`: glyph-arrangement caching now uses a per-thread cache and a larger capacity, avoiding the previous global cache lock and reducing layout churn in text-dense views.
 - `modules/juce_graphics/native/juce_CoreGraphicsContext_mac.mm`: tiled CoreGraphics image fills now keep the fast tiled-image path for positive axis-aligned scale transforms by folding scale into the tile rect instead of forcing the manual per-tile draw loop.
 
