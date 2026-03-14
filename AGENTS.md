@@ -18,6 +18,9 @@ Do not rewrite upstream JUCE documentation unless the fork really changes the do
 - Apple `.mm` exclusion policy for JUCE bundle sources lives in the shared helper layer.
 - `juce::juceaide_icons` and `JUCEAIDE_ICONS_PATH` are exported so source-mode consumers can reuse a dedicated icon helper tool.
 - Consumers may set both `JUCEAIDE_PATH` and `JUCEAIDE_ICONS_PATH` before `add_subdirectory(JUCE...)` to skip the recursive helper bootstrap.
+- `examples/CMake/SiblingPluginConsumer/CMakeLists.txt` is the canonical sibling-repo example for the source-mode `add_subdirectory(JUCE_SHARED ...)` plus `juce_add_plugin(...)` flow.
+- Plugin consumers inherit the upstream per-platform `JUCE_*_COPY_DIR` defaults, `JUCE_COPY_PLUGIN_AFTER_BUILD` remains opt-in/off by default, and `VST3_AUTO_MANIFEST` remains enabled by default unless the consumer overrides it.
+- This fork does not add custom bypass-wrapper behaviour for plugins; consumers exposing `getBypassParameter()` still need to handle bypass inside `processBlock()` with any required smoothing and latency preservation.
 
 ### Runtime/performance adjustments
 - `modules/juce_dsp/frequency/juce_FFT.cpp`

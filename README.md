@@ -63,6 +63,17 @@ This shared tree also carries DeclarativeStyle/AVML build-graph support:
 - `juce::juceaide_icons` and `JUCEAIDE_ICONS_PATH` are exported for icon-generation workflows that need a dedicated tool surface.
 - Source-mode consumers can set both `JUCEAIDE_PATH` and `JUCEAIDE_ICONS_PATH` before `add_subdirectory(JUCE...)` to reuse prebuilt helper binaries and skip the recursive configure/build bootstrap.
 
+#### Fork-Specific Plugin Consumer Notes
+
+- [`examples/CMake/SiblingPluginConsumer/CMakeLists.txt`](/examples/CMake/SiblingPluginConsumer/CMakeLists.txt) shows the intended sibling-repo source-mode flow: set optional `JUCEAIDE_PATH` / `JUCEAIDE_ICONS_PATH`, call `add_subdirectory(JUCE_SHARED ...)`, then call `juce_add_plugin(...)`.
+- `juce_add_plugin(...)` keeps `COPY_PLUGIN_AFTER_BUILD` opt-in. `JUCE_COPY_PLUGIN_AFTER_BUILD` defaults to `OFF`, and per-format copy directories still fall back to the upstream platform defaults in `extras/Build/CMake/JUCEUtils.cmake`.
+- Default copy directories are:
+  - macOS: `~/Library/Audio/Plug-Ins/VST`, `~/Library/Audio/Plug-Ins/VST3`, `~/Library/Audio/Plug-Ins/Components`, `~/Library/Audio/Plug-Ins/LV2`, `~/Library/Audio/Plug-Ins/Unity`
+  - Windows: `%ProgramW6432%/Steinberg/Vstplugins` or `%ProgramFiles(x86)%/Steinberg/Vstplugins`, `%CommonProgramFiles%/VST3`, `%CommonProgramFiles%/Avid/Audio/Plug-Ins`, `%APPDATA%/LV2`, `%APPDATA%/Unity`
+  - Linux/BSD: `~/.vst`, `~/.vst3`, `~/.lv2`, `~/.unity`
+- `VST3_AUTO_MANIFEST` still defaults to `TRUE`. Override it only when a consumer's packaging or signing flow needs manual manifest generation.
+- This fork does not change JUCE's bypass contract for plugin consumers. If a plugin exposes `getBypassParameter()`, handle bypass in the consumer's `processBlock()` with any required smoothing and latency preservation.
+
 #### Fork-Specific Runtime Notes
 
 Recent fork-only maintenance changes intended to reduce allocator churn and clip-management overhead in common DSTYLE/UI paths:
