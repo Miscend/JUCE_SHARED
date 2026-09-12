@@ -112,20 +112,9 @@ public:
     {
         const Image::BitmapData srcData (juceImage, Image::BitmapData::readOnly);
 
-        const auto provider = [&]
-        {
-            if (auto* cgim = dynamic_cast<CoreGraphicsPixelData*> (juceImage.getPixelData()))
-            {
-                return detail::DataProviderPtr { CGDataProviderCreateWithData (new ImageDataContainer::Ptr (cgim->imageData),
-                                                                               srcData.data,
-                                                                               srcData.size,
-                                                                               [] (void * __nullable info, const void*, size_t) { delete (ImageDataContainer::Ptr*) info; }) };
-            }
-
-            const auto usableSize = jmin ((size_t) srcData.lineStride * (size_t) srcData.height, srcData.size);
-            CFUniquePtr<CFDataRef> data (CFDataCreate (nullptr, (const UInt8*) srcData.data, (CFIndex) usableSize));
-            return detail::DataProviderPtr { CGDataProviderCreateWithCFData (data.get()) };
-        }();
+        const auto usableSize = jmin ((size_t) srcData.lineStride * (size_t) srcData.height, srcData.size);
+        CFUniquePtr<CFDataRef> data (CFDataCreate (nullptr, (const UInt8*) srcData.data, (CFIndex) usableSize));
+        detail::DataProviderPtr provider { CGDataProviderCreateWithCFData (data.get()) };
 
         return CGImageCreate ((size_t) srcData.width,
                               (size_t) srcData.height,

@@ -621,8 +621,10 @@ public:
 
         if (fontRef != nullptr)
         {
+            JUCE_BEGIN_IGNORE_WARNINGS_GCC_LIKE ("-Wdeprecated-declarations")
             if (@available (macOS 10.11, *))
                 canBeUsedForLayout = CTFontManagerRegisterGraphicsFont (fontRef, nullptr);
+            JUCE_END_IGNORE_WARNINGS_GCC_LIKE
 
             ctFontRef.reset (CTFontCreateWithGraphicsFont (fontRef, referenceFontSize, nullptr, nullptr));
 
@@ -667,7 +669,11 @@ public:
         {
             if (@available (macOS 10.8, *))
                 if (dataCopy.getSize() != 0)
+                {
+                    JUCE_BEGIN_IGNORE_WARNINGS_GCC_LIKE ("-Wdeprecated-declarations")
                     CTFontManagerUnregisterGraphicsFont (fontRef, nullptr);
+                    JUCE_END_IGNORE_WARNINGS_GCC_LIKE
+                }
 
             CGFontRelease (fontRef);
         }
