@@ -86,6 +86,7 @@ Recent fork-only maintenance changes intended to reduce allocator churn and clip
 - `modules/juce_dsp/frequency/juce_Convolution.cpp`: the convolution background loader now uses thread wait/notify instead of 10 ms polling, and IR resampling avoids cloning the entire impulse buffer before streaming it through `MemoryAudioSource`.
 - `modules/juce_graphics/contexts/juce_GraphicsContext.cpp`: glyph-arrangement caching now uses a per-thread cache and a larger capacity, avoiding the previous global cache lock and reducing layout churn in text-dense views.
 - `modules/juce_graphics/native/juce_CoreGraphicsContext_mac.mm`: tiled CoreGraphics image fills now keep the fast tiled-image path for positive axis-aligned scale transforms by folding scale into the tile rect instead of forcing the manual per-tile draw loop.
+- `modules/juce_graphics/images/juce_Image.cpp`: `Image::rescaled()` uses the bundled `stb_image_resize2` v2.51 (`images/stb/`, MIT or public domain) with its Muratori filter for medium (the default) and high quality. Output is sharper and shrinking no longer aliases, but hard edges can overshoot by about 10 levels of 255. Low quality and live `Graphics` drawing are unchanged. SIMD is chosen at compile time: in the default SSE2 build it is about twice as fast as before when enlarging, level at 50%, and slower at 25%; compiling `juce_graphics` with AVX2 roughly halves its time. Set `JUCE_USE_STB_IMAGE_RESIZE=0` for the upstream behaviour.
 
 #### Fork Troubleshooting
 
@@ -97,6 +98,7 @@ If one of the fork-only hot-path changes regresses, check the narrow fork delta 
 - `modules/juce_graphics/native/juce_CoreGraphicsContext_mac.mm`: if tiled image fills regress only on macOS under positive scale transforms, bypass the scale-folding fast path and confirm the manual tiling fallback still behaves correctly for that asset/transform pair.
 - `modules/juce_audio_basics/sources/juce_ResamplingAudioSource.cpp`: if audio-thread reallocations return, log host block sizes and ratio changes to confirm `prepareToPlay()` and `setResamplingRatio()` still pre-grow the ring buffer before `getNextAudioBlock()`.
 - `modules/juce_audio_utils/gui/juce_AudioThumbnail.cpp`: if thumbnail scans still show allocator churn, inspect `ensureScratchSpace()` and `AddBlockScratch::ensureSize()` first; the current `HeapBlock::malloc()` calls still free and reallocate storage on each resize request.
+- `modules/juce_graphics/images/juce_Image.cpp`: If rescaled images look too sharp, show halos or differ from upstream, build with `JUCE_USE_STB_IMAGE_RESIZE=0` to compare. If translucent edges show bright fringes, check the clamp in `resizeWithStb()` that keeps premultiplied colours at or below alpha. The "Image rescaling" unit tests cover both.
 
 #### MIDI Ingestion Guidance
 

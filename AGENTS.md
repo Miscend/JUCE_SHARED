@@ -41,6 +41,8 @@ Do not rewrite upstream JUCE documentation unless the fork really changes the do
   Glyph-arrangement caching now uses a per-thread cache with a larger capacity, avoiding the previous global cache lock and reducing cache churn in text-heavy views.
 - `modules/juce_graphics/native/juce_CoreGraphicsContext_mac.mm`
   macOS tiled image fills keep the fast CoreGraphics tiled-image path for positive axis-aligned scale transforms by folding scale into the tile rect instead of falling back to the manual per-tile draw loop.
+- `modules/juce_graphics/images/juce_Image.cpp`
+  `Image::rescaled()` uses the bundled `stb_image_resize2` v2.51 (`images/stb/`, MIT or public domain) with its Muratori filter for medium (the default) and high quality. Output is sharper and shrinking no longer aliases, but hard edges can overshoot by about 10 levels of 255. Low quality and live `Graphics` drawing are unchanged. SIMD is chosen at compile time: in the default SSE2 build it is about twice as fast as before when enlarging, level at 50%, and slower at 25%; compiling `juce_graphics` with AVX2 roughly halves its time. Set `JUCE_USE_STB_IMAGE_RESIZE=0` for the upstream behaviour.
 
 ### Troubleshooting
 - `modules/juce_dsp/frequency/juce_Convolution.cpp`
@@ -59,6 +61,8 @@ Do not rewrite upstream JUCE documentation unless the fork really changes the do
   If audio-thread reallocations return, log host block sizes and ratio changes to confirm `prepareToPlay()` / `setResamplingRatio()` still pre-grow the ring buffer ahead of `getNextAudioBlock()`.
 - `modules/juce_audio_utils/gui/juce_AudioThumbnail.cpp`
   If thumbnail scans still show allocator churn, inspect `ensureScratchSpace()` and `AddBlockScratch::ensureSize()` first; the current `HeapBlock::malloc()` calls still free and reallocate storage on each resize request.
+- `modules/juce_graphics/images/juce_Image.cpp`
+  If rescaled images look too sharp, show halos or differ from upstream, build with `JUCE_USE_STB_IMAGE_RESIZE=0` to compare. If translucent edges show bright fringes, check the clamp in `resizeWithStb()` that keeps premultiplied colours at or below alpha. The "Image rescaling" unit tests cover both.
 
 ### MIDI guidance
 - `modules/juce_audio_basics/midi/juce_MidiMessage.cpp`

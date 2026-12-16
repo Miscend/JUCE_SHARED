@@ -87,6 +87,16 @@
  #define JUCE_DISABLE_COREGRAPHICS_FONT_SMOOTHING 0
 #endif
 
+/** Config: JUCE_USE_STB_IMAGE_RESIZE
+
+    Fork-specific. Image::rescaled() uses the bundled stb_image_resize2 for medium and high
+    quality, which is sharper and aliases far less than drawing the image through a Graphics
+    context. Set this to 0 to go back to the upstream behaviour.
+*/
+#ifndef JUCE_USE_STB_IMAGE_RESIZE
+ #define JUCE_USE_STB_IMAGE_RESIZE 1
+#endif
+
 #ifndef JUCE_INCLUDE_PNGLIB_CODE
  #define JUCE_INCLUDE_PNGLIB_CODE 1
 #endif

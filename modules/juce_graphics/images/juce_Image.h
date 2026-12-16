@@ -195,6 +195,10 @@ public:
 
         Note that if the new size is identical to the existing image, this will just return
         a reference to the original image, and won't actually create a duplicate.
+
+        In this fork, medium and high quality both use a sharp six-tap filter that widens when
+        shrinking, so fine detail doesn't alias. It can overshoot slightly next to hard edges.
+        Low quality is still nearest-neighbour. See JUCE_USE_STB_IMAGE_RESIZE.
     */
     Image rescaled (int newWidth, int newHeight,
                     Graphics::ResamplingQuality quality = Graphics::mediumResamplingQuality) const;

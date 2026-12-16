@@ -23,6 +23,25 @@
   ==============================================================================
 */
 
+#if JUCE_USE_STB_IMAGE_RESIZE
+ JUCE_BEGIN_IGNORE_WARNINGS_GCC_LIKE ("-Wall", "-Wextra", "-Wcast-align", "-Wcast-qual", "-Wconversion",
+                                      "-Wfloat-equal", "-Wmissing-field-initializers", "-Wold-style-cast",
+                                      "-Wredundant-decls", "-Wshadow", "-Wsign-compare", "-Wsign-conversion",
+                                      "-Wswitch-enum", "-Wunused-function", "-Wunused-parameter",
+                                      "-Wzero-as-null-pointer-constant")
+ JUCE_BEGIN_IGNORE_WARNINGS_MSVC (4100 4127 4244 4245 4267 4456 4457 4458 4459 4505 4701 4702 4703 6001 6011 6385 6386 26451)
+
+ // Static, so it can't clash with a consumer's own copy.
+ #define STB_IMAGE_RESIZE_STATIC
+ #define STB_IMAGE_RESIZE_IMPLEMENTATION
+ #include "stb/stb_image_resize2.h"
+ #undef STB_IMAGE_RESIZE_IMPLEMENTATION
+ #undef STB_IMAGE_RESIZE_STATIC
+
+ JUCE_END_IGNORE_WARNINGS_MSVC
+ JUCE_END_IGNORE_WARNINGS_GCC_LIKE
+#endif
+
 namespace juce
 {
 
@@ -299,6 +318,57 @@ Image Image::createCopy() const
     return {};
 }
 
+#if JUCE_USE_STB_IMAGE_RESIZE
+static bool resizeWithStb (const Image& source, Image& dest)
+{
+    const Image::BitmapData src (source, Image::BitmapData::readOnly);
+    const Image::BitmapData dst (dest, Image::BitmapData::writeOnly);
+
+    if (src.data == nullptr || dst.data == nullptr || src.pixelStride != dst.pixelStride)
+        return false;
+
+    // JUCE's pixels are already premultiplied, so every channel can be filtered alike.
+    const auto layout = [&]
+    {
+        switch (src.pixelStride)
+        {
+            case 1:   return STBIR_1CHANNEL;
+            case 3:   return STBIR_RGB;
+            case 4:   return STBIR_4CHANNEL;
+            default:  return STBIR_2CHANNEL;
+        }
+    }();
+
+    if (layout == STBIR_2CHANNEL)
+        return false;
+
+    if (stbir_resize (src.data, src.width, src.height, src.lineStride,
+                      dst.data, dst.width, dst.height, dst.lineStride,
+                      layout, STBIR_TYPE_UINT8, STBIR_EDGE_CLAMP, STBIR_FILTER_MURATORI6) == nullptr)
+        return false;
+
+    // The filter can overshoot, and a premultiplied colour must never exceed its alpha.
+    if (dest.isARGB())
+    {
+        for (int y = 0; y < dst.height; ++y)
+        {
+            auto* p = dst.getLinePointer (y);
+
+            for (int x = 0; x < dst.width; ++x, p += 4)
+            {
+                const auto alpha = p[PixelARGB::indexA];
+
+                if (alpha != 255)
+                    for (int i = 0; i < 4; ++i)
+                        p[i] = jmin (p[i], alpha);
+            }
+        }
+    }
+
+    return true;
+}
+#endif
+
 Image Image::rescaled (int newWidth, int newHeight, Graphics::ResamplingQuality quality) const
 {
     if (image == nullptr || (image->width == newWidth && image->height == newHeight))
@@ -306,6 +376,12 @@ Image Image::rescaled (int newWidth, int newHeight, Graphics::ResamplingQuality 
 
     auto type = image->createType();
     Image newImage (type->create (image->pixelFormat, newWidth, newHeight, hasAlphaChannel()));
+
+   #if JUCE_USE_STB_IMAGE_RESIZE
+    if (quality != Graphics::lowResamplingQuality && newWidth > 0 && newHeight > 0
+         && resizeWithStb (*this, newImage))
+        return newImage;
+   #endif
 
     Graphics g (newImage);
     g.setImageResamplingQuality (quality);
@@ -694,6 +770,124 @@ const Image Image::null;
 
 JUCE_END_IGNORE_WARNINGS_GCC_LIKE
 JUCE_END_IGNORE_WARNINGS_MSVC
+
+#endif
+
+//==============================================================================
+#if JUCE_UNIT_TESTS && JUCE_USE_STB_IMAGE_RESIZE
+
+class ImageRescalingTests final : public UnitTest
+{
+public:
+    ImageRescalingTests() : UnitTest ("Image rescaling", UnitTestCategories::graphics) {}
+
+    void runTest() override
+    {
+        const SoftwareImageType type;
+        const std::pair<int, int> sizes[] { { 1, 1 }, { 7, 5 }, { 24, 32 }, { 47, 63 }, { 49, 65 }, { 96, 128 }, { 111, 40 } };
+
+        beginTest ("A flat image stays flat in every format");
+        {
+            const Colour colour (0xff4080c0);
+
+            for (auto format : { Image::RGB, Image::ARGB, Image::SingleChannel })
+            {
+                Image source (format, 48, 64, true, type);
+                source.clear (source.getBounds(), colour);
+
+                for (auto size : sizes)
+                {
+                    const auto result = source.rescaled (size.first, size.second);
+                    expect (result.getWidth() == size.first && result.getHeight() == size.second);
+                    expect (result.getFormat() == format);
+
+                    for (int y = 0; y < result.getHeight(); ++y)
+                        for (int x = 0; x < result.getWidth(); ++x)
+                            if (result.getPixelAt (x, y) != source.getPixelAt (0, 0))
+                                return expect (false, "pixel changed");
+                }
+            }
+        }
+
+        beginTest ("A translucent colour never exceeds its alpha");
+        {
+            Image source (Image::ARGB, 48, 64, true, type);
+
+            {
+                const Image::BitmapData data (source, Image::BitmapData::writeOnly);
+
+                for (int y = 0; y < 64; ++y)
+                    for (int x = 0; x < 48; ++x)
+                        reinterpret_cast<PixelARGB*> (data.getPixelPointer (x, y))
+                            ->setARGB (128, (x / 5) % 2 != 0 ? 128 : 0, (y / 5) % 2 != 0 ? 128 : 0, 128);
+            }
+
+            for (auto size : sizes)
+            {
+                const auto result = source.rescaled (size.first, size.second);
+                const Image::BitmapData data (result, Image::BitmapData::readOnly);
+                bool valid = true;
+
+                for (int y = 0; y < data.height; ++y)
+                {
+                    for (int x = 0; x < data.width; ++x)
+                    {
+                        const auto& p = *reinterpret_cast<const PixelARGB*> (data.getPixelPointer (x, y));
+                        valid = valid && p.getAlpha() >= jmax (p.getRed(), p.getGreen(), p.getBlue());
+                    }
+                }
+
+                expect (valid);
+            }
+        }
+
+        beginTest ("Detail too fine for the new size averages out");
+        {
+            Image source (Image::RGB, 120, 120, true, type);
+
+            for (int y = 0; y < 120; ++y)
+                for (int x = 0; x < 120; ++x)
+                    source.setPixelAt (x, y, (x / 2) % 2 != 0 ? Colours::white : Colours::black);
+
+            const auto result = source.rescaled (30, 30);
+
+            for (int x = 4; x < 26; ++x)
+                expectWithinAbsoluteError ((int) result.getPixelAt (x, 15).getRed(), 127, 12);
+        }
+
+        beginTest ("A clipped image only samples its own area");
+        {
+            Image source (Image::RGB, 40, 40, true, type);
+            source.clear (source.getBounds(), Colours::red);
+            source.clear ({ 10, 10, 20, 20 }, Colours::blue);
+            const auto result = source.getClippedImage ({ 10, 10, 20, 20 }).rescaled (31, 13);
+
+            for (int x = 0; x < 31; ++x)
+                expect (result.getPixelAt (x, 0) == Colours::blue && result.getPixelAt (x, 12) == Colours::blue);
+        }
+
+        beginTest ("Low quality is still nearest-neighbour");
+        {
+            Image source (Image::ARGB, 9, 7, true, type), drawn (Image::ARGB, 20, 12, true, type);
+            auto random = getRandom();
+
+            for (int y = 0; y < 7; ++y)
+                for (int x = 0; x < 9; ++x)
+                    source.setPixelAt (x, y, Colour ((uint32) random.nextInt()).withAlpha (1.0f));
+
+            Graphics g (drawn);
+            g.setImageResamplingQuality (Graphics::lowResamplingQuality);
+            g.drawImageTransformed (source, AffineTransform::scale (20.0f / 9.0f, 12.0f / 7.0f));
+            const auto result = source.rescaled (20, 12, Graphics::lowResamplingQuality);
+
+            for (int y = 0; y < 12; ++y)
+                for (int x = 0; x < 20; ++x)
+                    expect (result.getPixelAt (x, y) == drawn.getPixelAt (x, y));
+        }
+    }
+};
+
+static ImageRescalingTests imageRescalingTests;
 
 #endif
 
