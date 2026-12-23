@@ -1719,6 +1719,11 @@ private:
 
             const auto idToUse = parameter != nullptr ? processor.getVSTParamIDForIndex (parameter->getParameterIndex()) : 0;
             const auto menu = becomeVSTComSmartPtrOwner (handler->createContextMenu (view, &idToUse));
+
+            // A host may support context menus but have none for this parameter.
+            if (menu == nullptr)
+                return {};
+
             return std::make_unique<EditorContextMenu> (editor, menu);
         }
 
