@@ -94,6 +94,11 @@ private:
     Manages the lifetime of a CVDisplayLinkRef for a single display, and automatically starts and
     stops it.
 */
+
+// The suggested displayLink(target:selector:) replacements require macOS 14, while this fork
+// retains compatibility with older deployment targets.
+JUCE_BEGIN_IGNORE_WARNINGS_GCC_LIKE ("-Wdeprecated-declarations")
+
 class ScopedDisplayLink
 {
 public:
@@ -169,6 +174,8 @@ private:
     JUCE_DECLARE_NON_COPYABLE (ScopedDisplayLink)
     JUCE_DECLARE_NON_MOVEABLE (ScopedDisplayLink)
 };
+
+JUCE_END_IGNORE_WARNINGS_GCC_LIKE
 
 //==============================================================================
 /*

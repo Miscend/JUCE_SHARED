@@ -14,6 +14,7 @@ Do not rewrite upstream JUCE documentation unless the fork really changes the do
 ## Current Fork-Specific Deltas
 
 ### Build and integration
+- macOS consumers should set `CMAKE_OSX_DEPLOYMENT_TARGET` explicitly (DSTYLE uses 13.0) so builds made on Sequoia/Tahoe do not inherit the host OS as their minimum runtime version.
 - `juce_add_module_bundle(...)` materializes concrete JUCE bundle targets so module sources compile once per real build context.
 - Apple `.mm` exclusion policy for JUCE bundle sources lives in the shared helper layer.
 - `juce::juceaide_icons` and `JUCEAIDE_ICONS_PATH` are exported so source-mode consumers can reuse a dedicated icon helper tool.
@@ -44,6 +45,13 @@ Do not rewrite upstream JUCE documentation unless the fork really changes the do
 - `modules/juce_graphics/images/juce_Image.cpp`
   `Image::rescaled()` uses the bundled `stb_image_resize2` v2.51 (`images/stb/`, MIT or public domain) with its Muratori filter for medium (the default) and high quality. Output is sharper and shrinking no longer aliases, but hard edges can overshoot by about 10 levels of 255. Low quality and live `Graphics` drawing are unchanged. SIMD is chosen at compile time: in the default SSE2 build it is about twice as fast as before when enlarging, level at 50%, and slower at 25%; compiling `juce_graphics` with AVX2 roughly halves its time. Set `JUCE_USE_STB_IMAGE_RESIZE=0` for the upstream behaviour.
 
+### macOS compatibility
+- macOS 15/26 SDK compatibility backports retain the existing deployment floor: strict-warning fixes cover text input, Objective-C runtime casts, legacy display links, and CoreText font registration; `SystemStats` recognises macOS 15 and 26; and mouse-cancel events are handled when compiling with the macOS 26 SDK.
+- `modules/juce_graphics/native/juce_CoreGraphicsContext_mac.mm`
+  Cached `CGImage` creation snapshots pixels into immutable `CFData`. This costs one copy whenever the cached image is regenerated, but prevents CoreGraphics on Sequoia/Tahoe from reading storage while JUCE rewrites it.
+- `modules/juce_gui_basics/native/juce_Windowing_mac.mm`
+  Native-window snapshots return an empty image when `CGWindowListCreateImage()` fails, including when Screen Recording permission is unavailable, instead of constructing an image representation from null.
+
 ### Troubleshooting
 - `modules/juce_dsp/frequency/juce_Convolution.cpp`
   If background IR loads stall or teardown hangs, inspect `BackgroundMessageQueue::push()` / `run()` wakeups first and confirm `Thread::notify()` still reaches the waiting thread. If resampled IR data looks wrong, temporarily restore the defensive `AudioBuffer<float>` copy before `MemoryAudioSource` to test whether the non-owning read path is involved.
@@ -57,6 +65,8 @@ Do not rewrite upstream JUCE documentation unless the fork really changes the do
   If software-renderer transparency layers still allocate heavily, inspect the layer-bounds match used by the per-thread image pool. If transformed glyph output changes, compare against a build that disables the per-state transformed-font cache.
 - `modules/juce_graphics/native/juce_CoreGraphicsContext_mac.mm`
   If tiled fills regress only on macOS under positive scale transforms, bypass the scale-folding fast path and confirm the manual fallback still behaves correctly for that transform.
+- `modules/juce_graphics/native/juce_CoreGraphicsContext_mac.mm`
+  If frequently changing native images regress in throughput, profile the immutable `CFData` snapshot copy before considering any alternative; sharing mutable pixel storage with `CGImage` is unsafe on Sequoia/Tahoe.
 - `modules/juce_audio_basics/sources/juce_ResamplingAudioSource.cpp`
   If audio-thread reallocations return, log host block sizes and ratio changes to confirm `prepareToPlay()` / `setResamplingRatio()` still pre-grow the ring buffer ahead of `getNextAudioBlock()`.
 - `modules/juce_audio_utils/gui/juce_AudioThumbnail.cpp`

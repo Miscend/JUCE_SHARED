@@ -539,6 +539,12 @@ static Image createNSWindowSnapshot (NSWindow* nsWindow)
         #undef JUCE_DEPRECATION_IGNORED
        #endif
 
+        if (screenShot == nullptr)
+        {
+            jassertfalse; // A screenshot couldn't be created, possibly due to missing permissions.
+            return {};
+        }
+
         NSBitmapImageRep* bitmapRep = [[NSBitmapImageRep alloc] initWithCGImage: screenShot];
 
         Image result (Image::ARGB, (int) [bitmapRep size].width, (int) [bitmapRep size].height, true);

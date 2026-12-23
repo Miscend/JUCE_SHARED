@@ -57,6 +57,7 @@ of the target you wish to build.
 This repository is a JUCE fork used primarily by DeclarativeStyle/DSTYLE, with particular focus on WASM builds and shared build infrastructure consumed by sibling repos.
 
 This shared tree also carries DeclarativeStyle/AVML build-graph support:
+- macOS consumers should set `CMAKE_OSX_DEPLOYMENT_TARGET` explicitly (DSTYLE uses 13.0) so builds made on Sequoia/Tahoe remain loadable on the intended older macOS versions.
 - `juce_add_module_bundle(...)` materializes concrete JUCE bundle targets so module sources compile once per real build context.
 - Apple `.mm` exclusion policy for JUCE bundle sources lives in the shared helper layer.
 - `juce::juceaide` remains the compatibility/default helper tool target.
@@ -88,6 +89,12 @@ Recent fork-only maintenance changes intended to reduce allocator churn and clip
 - `modules/juce_graphics/native/juce_CoreGraphicsContext_mac.mm`: tiled CoreGraphics image fills now keep the fast tiled-image path for positive axis-aligned scale transforms by folding scale into the tile rect instead of forcing the manual per-tile draw loop.
 - `modules/juce_graphics/images/juce_Image.cpp`: `Image::rescaled()` uses the bundled `stb_image_resize2` v2.51 (`images/stb/`, MIT or public domain) with its Muratori filter for medium (the default) and high quality. Output is sharper and shrinking no longer aliases, but hard edges can overshoot by about 10 levels of 255. Low quality and live `Graphics` drawing are unchanged. SIMD is chosen at compile time: in the default SSE2 build it is about twice as fast as before when enlarging, level at 50%, and slower at 25%; compiling `juce_graphics` with AVX2 roughly halves its time. Set `JUCE_USE_STB_IMAGE_RESIZE=0` for the upstream behaviour.
 
+#### Fork-Specific macOS Compatibility
+
+- macOS 15 and macOS 26 are recognised by `SystemStats`, and SDK compatibility backports cover the macOS 26 mouse-cancel event plus strict-warning fixes for text input, Objective-C runtime casts, legacy display links, and CoreText font registration without raising the deployment floor.
+- `modules/juce_graphics/native/juce_CoreGraphicsContext_mac.mm`: cached `CGImage` creation snapshots pixels into immutable `CFData`. The copy occurs when the cached image is regenerated and prevents Sequoia/Tahoe CoreGraphics from reading storage while JUCE rewrites it.
+- `modules/juce_gui_basics/native/juce_Windowing_mac.mm`: native-window snapshots now return an empty image if `CGWindowListCreateImage()` fails, including when Screen Recording permission is unavailable.
+
 #### Fork Troubleshooting
 
 If one of the fork-only hot-path changes regresses, check the narrow fork delta first before widening the search:
@@ -96,6 +103,7 @@ If one of the fork-only hot-path changes regresses, check the narrow fork delta 
 - `modules/juce_gui_basics/components/juce_Component.cpp`: if cached components suddenly repaint too much, inspect the `validArea` fragmentation threshold and whether the fallback full invalidation is firing more often than expected.
 - `modules/juce_graphics/contexts/juce_GraphicsContext.cpp` and `modules/juce_graphics/native/juce_RenderingHelpers.h`: if text rendering changes or software-renderer output diverges, compare against a build that disables the per-thread glyph caches. If transparency-layer allocations do not drop, inspect the layer-bounds match used by the software-renderer image pool.
 - `modules/juce_graphics/native/juce_CoreGraphicsContext_mac.mm`: if tiled image fills regress only on macOS under positive scale transforms, bypass the scale-folding fast path and confirm the manual tiling fallback still behaves correctly for that asset/transform pair.
+- `modules/juce_graphics/native/juce_CoreGraphicsContext_mac.mm`: if frequently changing native images lose throughput, profile the immutable `CFData` snapshot copy before considering alternatives; sharing mutable pixels with a cached `CGImage` is unsafe on Sequoia/Tahoe.
 - `modules/juce_audio_basics/sources/juce_ResamplingAudioSource.cpp`: if audio-thread reallocations return, log host block sizes and ratio changes to confirm `prepareToPlay()` and `setResamplingRatio()` still pre-grow the ring buffer before `getNextAudioBlock()`.
 - `modules/juce_audio_utils/gui/juce_AudioThumbnail.cpp`: if thumbnail scans still show allocator churn, inspect `ensureScratchSpace()` and `AddBlockScratch::ensureSize()` first; the current `HeapBlock::malloc()` calls still free and reallocate storage on each resize request.
 - `modules/juce_graphics/images/juce_Image.cpp`: If rescaled images look too sharp, show halos or differ from upstream, build with `JUCE_USE_STB_IMAGE_RESIZE=0` to compare. If translucent edges show bright fringes, check the clamp in `resizeWithStb()` that keeps premultiplied colours at or below alpha. The "Image rescaling" unit tests cover both.
